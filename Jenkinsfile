@@ -17,6 +17,12 @@ pipeline {
             defaultValue: '',
             description: 'Existing AWS EC2 key pair name'
         )
+
+        booleanParam(
+            name: 'RUN_TERRAFORM_PLAN',
+            defaultValue: false,
+            description: 'Run Terraform plan only when explicitly enabled'
+        )
     }
 
     environment {
@@ -83,10 +89,20 @@ pipeline {
         }
 
         stage('Terraform Plan') {
+            when {
+                expression {
+                    params.RUN_TERRAFORM_PLAN
+                }
+            }
+
             steps {
                 script {
                     if (!params.ADMIN_CIDR || !params.KEY_NAME) {
                         error('ADMIN_CIDR and KEY_NAME parameters are required.')
+                    }
+
+                    if (!(params.ADMIN_CIDR ==~ /(\d{1,3}\.){3}\d{1,3}\/32/)) {
+                        error('ADMIN_CIDR must be an IPv4 address with /32.')
                     }
                 }
 
@@ -109,5 +125,14 @@ pipeline {
             }
         }
     }
-}
 
+    post {
+        success {
+            echo 'AWS Terraform pipeline completed successfully.'
+        }
+
+        failure {
+            echo 'AWS Terraform pipeline failed. Check the console output.'
+        }
+    }
+}
