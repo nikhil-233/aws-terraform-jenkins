@@ -1,4 +1,4 @@
-bucket       = "REPLACE_WITH_S3_BUCKET_NAME"
+bucket       = "jenkins-terraform-state-230391"
 key          = "dev/terraform.tfstate"
 region       = "us-east-1"
 encrypt      = true
