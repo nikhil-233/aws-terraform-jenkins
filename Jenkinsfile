@@ -9,7 +9,7 @@ pipeline {
         string(
             name: 'ADMIN_CIDR',
             defaultValue: '',
-            description: 'Your public IP with /32, for example x.x.x.x/32'
+            description: 'Your current public IPv4 address with /32'
         )
 
         string(
@@ -21,20 +21,32 @@ pipeline {
         booleanParam(
             name: 'RUN_TERRAFORM_PLAN',
             defaultValue: false,
-            description: 'Run Terraform plan only when explicitly enabled'
+            description: 'Run Terraform Plan'
+        )
+
+        booleanParam(
+            name: 'RUN_TERRAFORM_APPLY',
+            defaultValue: false,
+            description: 'Create AWS infrastructure'
+        )
+
+        booleanParam(
+            name: 'RUN_TERRAFORM_DESTROY',
+            defaultValue: false,
+            description: 'Destroy Terraform-managed AWS infrastructure'
         )
     }
 
     environment {
         AWS_DEFAULT_REGION = 'us-east-1'
-        TF_IN_AUTOMATION   = 'true'
+        TF_IN_AUTOMATION = 'true'
     }
 
     stages {
 
         stage('Terraform Version') {
             steps {
-                sh 'terraform version'
+                sh 'terraform -version'
             }
         }
 
@@ -47,7 +59,9 @@ pipeline {
                         passwordVariable: 'AWS_SECRET_ACCESS_KEY'
                     )
                 ]) {
-                    sh 'aws sts get-caller-identity'
+                    sh '''
+                        aws sts get-caller-identity
+                    '''
                 }
             }
         }
@@ -88,10 +102,12 @@ pipeline {
             }
         }
 
-        stage('Terraform Plan') {
+        stage('Validate Parameters') {
             when {
                 expression {
-                    params.RUN_TERRAFORM_PLAN
+                    params.RUN_TERRAFORM_PLAN ||
+                    params.RUN_TERRAFORM_APPLY ||
+                    params.RUN_TERRAFORM_DESTROY
                 }
             }
 
@@ -105,7 +121,17 @@ pipeline {
                         error('ADMIN_CIDR must be an IPv4 address with /32.')
                     }
                 }
+            }
+        }
 
+        stage('Terraform Plan') {
+            when {
+                expression {
+                    params.RUN_TERRAFORM_PLAN
+                }
+            }
+
+            steps {
                 withCredentials([
                     usernamePassword(
                         credentialsId: 'aws-credentials',
@@ -116,6 +142,62 @@ pipeline {
                     dir('terraform') {
                         sh '''
                             terraform plan \
+                              -input=false \
+                              -var="admin_cidr=$ADMIN_CIDR" \
+                              -var="key_name=$KEY_NAME"
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Terraform Apply') {
+            when {
+                expression {
+                    params.RUN_TERRAFORM_APPLY
+                }
+            }
+
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'aws-credentials',
+                        usernameVariable: 'AWS_ACCESS_KEY_ID',
+                        passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                    )
+                ]) {
+                    dir('terraform') {
+                        sh '''
+                            terraform apply \
+                              -auto-approve \
+                              -input=false \
+                              -var="admin_cidr=$ADMIN_CIDR" \
+                              -var="key_name=$KEY_NAME"
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Terraform Destroy') {
+            when {
+                expression {
+                    params.RUN_TERRAFORM_DESTROY
+                }
+            }
+
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'aws-credentials',
+                        usernameVariable: 'AWS_ACCESS_KEY_ID',
+                        passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                    )
+                ]) {
+                    dir('terraform') {
+                        sh '''
+                            terraform destroy \
+                              -auto-approve \
                               -input=false \
                               -var="admin_cidr=$ADMIN_CIDR" \
                               -var="key_name=$KEY_NAME"
