@@ -9,7 +9,7 @@ pipeline {
         string(
             name: 'ADMIN_CIDR',
             defaultValue: '',
-            description: 'Your public IPv4 address with /32 (example: 203.0.113.10/32)'
+            description: 'Your public IPv4 address with /32'
         )
 
         string(
@@ -52,18 +52,16 @@ pipeline {
 
         stage('AWS Authentication Test') {
             steps {
-                dir('terraform') {
-                    withCredentials([
-                        usernamePassword(
-                            credentialsId: 'aws-credentials',
-                            usernameVariable: 'AWS_ACCESS_KEY_ID',
-                            passwordVariable: 'AWS_SECRET_ACCESS_KEY'
-                        )
-                    ]) {
-                        sh '''
-                            aws sts get-caller-identity
-                        '''
-                    }
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'aws-credentials',
+                        usernameVariable: 'AWS_ACCESS_KEY_ID',
+                        passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                    )
+                ]) {
+                    sh '''
+                        aws sts get-caller-identity
+                    '''
                 }
             }
         }
@@ -107,7 +105,7 @@ pipeline {
                         )
                     ]) {
                         sh '''
-                            echo "Checking resources recorded in Terraform state..."
+                            echo "Checking Terraform remote state..."
                             terraform state list
                         '''
                     }
@@ -138,13 +136,32 @@ pipeline {
                         error('ADMIN_CIDR is required.')
                     }
 
-                    if (!(params.ADMIN_CIDR ==~
-                        /^(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}\/32$/)) {
-                        error('ADMIN_CIDR must be a valid IPv4 address with /32.')
-                    }
-
                     if (!params.KEY_NAME?.trim()) {
                         error('KEY_NAME is required.')
+                    }
+
+                    def cidrParts = params.ADMIN_CIDR.trim().split('/', -1)
+
+                    if (cidrParts.length != 2 || cidrParts[1] != '32') {
+                        error('ADMIN_CIDR must have /32 prefix.')
+                    }
+
+                    def octets = cidrParts[0].split('\\.', -1)
+
+                    if (octets.length != 4) {
+                        error('Invalid IPv4 address.')
+                    }
+
+                    for (def octet : octets) {
+                        if (!octet.isInteger()) {
+                            error('Invalid IPv4 address.')
+                        }
+
+                        int number = Integer.parseInt(octet)
+
+                        if (number < 0 || number > 255) {
+                            error('Invalid IPv4 address.')
+                        }
                     }
 
                     echo 'Pipeline parameters validated successfully.'
