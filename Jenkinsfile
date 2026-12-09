@@ -9,7 +9,7 @@ pipeline {
         string(
             name: 'ADMIN_CIDR',
             defaultValue: '',
-            description: 'Your current public IPv4 address with /32'
+            description: 'Your public IPv4 address with /32 (example: 203.0.113.10/32)'
         )
 
         string(
@@ -27,13 +27,13 @@ pipeline {
         booleanParam(
             name: 'RUN_TERRAFORM_APPLY',
             defaultValue: false,
-            description: 'Create AWS infrastructure'
+            description: 'Deploy AWS resources'
         )
 
         booleanParam(
             name: 'RUN_TERRAFORM_DESTROY',
             defaultValue: false,
-            description: 'Destroy Terraform-managed AWS infrastructure'
+            description: 'Destroy Terraform-managed AWS resources'
         )
     }
 
@@ -52,16 +52,18 @@ pipeline {
 
         stage('AWS Authentication Test') {
             steps {
-                withCredentials([
-                    usernamePassword(
-                        credentialsId: 'aws-credentials',
-                        usernameVariable: 'AWS_ACCESS_KEY_ID',
-                        passwordVariable: 'AWS_SECRET_ACCESS_KEY'
-                    )
-                ]) {
-                    sh '''
-                        aws sts get-caller-identity
-                    '''
+                dir('terraform') {
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'aws-credentials',
+                            usernameVariable: 'AWS_ACCESS_KEY_ID',
+                            passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                        )
+                    ]) {
+                        sh '''
+                            aws sts get-caller-identity
+                        '''
+                    }
                 }
             }
         }
@@ -76,18 +78,37 @@ pipeline {
 
         stage('Terraform Init') {
             steps {
-                withCredentials([
-                    usernamePassword(
-                        credentialsId: 'aws-credentials',
-                        usernameVariable: 'AWS_ACCESS_KEY_ID',
-                        passwordVariable: 'AWS_SECRET_ACCESS_KEY'
-                    )
-                ]) {
-                    dir('terraform') {
+                dir('terraform') {
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'aws-credentials',
+                            usernameVariable: 'AWS_ACCESS_KEY_ID',
+                            passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                        )
+                    ]) {
                         sh '''
                             terraform init \
-                              -input=false \
-                              -backend-config=backend-dev.hcl
+                                -input=false \
+                                -backend-config=backend-dev.hcl
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Terraform State Check') {
+            steps {
+                dir('terraform') {
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'aws-credentials',
+                            usernameVariable: 'AWS_ACCESS_KEY_ID',
+                            passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                        )
+                    ]) {
+                        sh '''
+                            echo "Checking resources recorded in Terraform state..."
+                            terraform state list
                         '''
                     }
                 }
@@ -113,13 +134,20 @@ pipeline {
 
             steps {
                 script {
-                    if (!params.ADMIN_CIDR || !params.KEY_NAME) {
-                        error('ADMIN_CIDR and KEY_NAME parameters are required.')
+                    if (!params.ADMIN_CIDR?.trim()) {
+                        error('ADMIN_CIDR is required.')
                     }
 
-                    if (!(params.ADMIN_CIDR ==~ /(\d{1,3}\.){3}\d{1,3}\/32/)) {
-                        error('ADMIN_CIDR must be an IPv4 address with /32.')
+                    if (!(params.ADMIN_CIDR ==~
+                        /^(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}\/32$/)) {
+                        error('ADMIN_CIDR must be a valid IPv4 address with /32.')
                     }
+
+                    if (!params.KEY_NAME?.trim()) {
+                        error('KEY_NAME is required.')
+                    }
+
+                    echo 'Pipeline parameters validated successfully.'
                 }
             }
         }
@@ -132,19 +160,19 @@ pipeline {
             }
 
             steps {
-                withCredentials([
-                    usernamePassword(
-                        credentialsId: 'aws-credentials',
-                        usernameVariable: 'AWS_ACCESS_KEY_ID',
-                        passwordVariable: 'AWS_SECRET_ACCESS_KEY'
-                    )
-                ]) {
-                    dir('terraform') {
+                dir('terraform') {
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'aws-credentials',
+                            usernameVariable: 'AWS_ACCESS_KEY_ID',
+                            passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                        )
+                    ]) {
                         sh '''
                             terraform plan \
-                              -input=false \
-                              -var="admin_cidr=$ADMIN_CIDR" \
-                              -var="key_name=$KEY_NAME"
+                                -input=false \
+                                -var="admin_cidr=$ADMIN_CIDR" \
+                                -var="key_name=$KEY_NAME"
                         '''
                     }
                 }
@@ -159,20 +187,20 @@ pipeline {
             }
 
             steps {
-                withCredentials([
-                    usernamePassword(
-                        credentialsId: 'aws-credentials',
-                        usernameVariable: 'AWS_ACCESS_KEY_ID',
-                        passwordVariable: 'AWS_SECRET_ACCESS_KEY'
-                    )
-                ]) {
-                    dir('terraform') {
+                dir('terraform') {
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'aws-credentials',
+                            usernameVariable: 'AWS_ACCESS_KEY_ID',
+                            passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                        )
+                    ]) {
                         sh '''
                             terraform apply \
-                              -auto-approve \
-                              -input=false \
-                              -var="admin_cidr=$ADMIN_CIDR" \
-                              -var="key_name=$KEY_NAME"
+                                -auto-approve \
+                                -input=false \
+                                -var="admin_cidr=$ADMIN_CIDR" \
+                                -var="key_name=$KEY_NAME"
                         '''
                     }
                 }
@@ -187,20 +215,20 @@ pipeline {
             }
 
             steps {
-                withCredentials([
-                    usernamePassword(
-                        credentialsId: 'aws-credentials',
-                        usernameVariable: 'AWS_ACCESS_KEY_ID',
-                        passwordVariable: 'AWS_SECRET_ACCESS_KEY'
-                    )
-                ]) {
-                    dir('terraform') {
+                dir('terraform') {
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'aws-credentials',
+                            usernameVariable: 'AWS_ACCESS_KEY_ID',
+                            passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                        )
+                    ]) {
                         sh '''
                             terraform destroy \
-                              -auto-approve \
-                              -input=false \
-                              -var="admin_cidr=$ADMIN_CIDR" \
-                              -var="key_name=$KEY_NAME"
+                                -auto-approve \
+                                -input=false \
+                                -var="admin_cidr=$ADMIN_CIDR" \
+                                -var="key_name=$KEY_NAME"
                         '''
                     }
                 }
@@ -214,7 +242,11 @@ pipeline {
         }
 
         failure {
-            echo 'AWS Terraform pipeline failed. Check the console output.'
+            echo 'AWS Terraform pipeline failed. Check Console Output.'
+        }
+
+        always {
+            echo 'Pipeline execution finished.'
         }
     }
 }
